@@ -95,7 +95,7 @@ describe('Firefox for Android 161.0 (official arm64 release) on Spawndroid, Andr
     await url('example.net');
     assert(await there(txt('Example Domain'), 15000), 'page title in webview');
     assert(await there(descC('Tabs Open: 3'), 5000), 'three tabs: the new page opened beside the two existing ones');
-    const shown = await (await d.$(rid('ADDRESSBAR_URL_BOX'))).getText();
+    const shown = await (await d.$(rid('ADDRESSBAR_URL_BOX'))).getAttribute('content-desc');
     assert(/example\.net/.test(shown), 'address bar shows example.net, got: ' + shown);
   });
   it('app is still in the foreground and did not crash', async () => {
