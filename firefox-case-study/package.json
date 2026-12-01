@@ -1,0 +1,1 @@
+{"name":"ff-suite","type":"module","private":true,"dependencies":{"mocha":"^11.8.0","mocha-junit-reporter":"^2.2.1","webdriverio":"^10.2.0"}}

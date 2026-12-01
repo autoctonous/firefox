@@ -1,0 +1,77 @@
+name: Firefox 161.0 on Spawndroid (same suite)
+on:
+  pull_request:
+    paths:
+      - 'firefox-case-study/**'
+      - '.github/workflows/firefox-benchmark.yml'
+  workflow_dispatch:
+permissions: { contents: read, pull-requests: write }
+concurrency: { group: 'fx-bench-${{ github.ref }}', cancel-in-progress: true }
+env:
+  APK_ARM64_URL: https://archive.mozilla.org/pub/fenix/releases/161.0/android/fenix-161.0-android-arm64-v8a/fenix-161.0.multi.android-arm64-v8a.apk
+  APK_ARM64_SHA256: 47572915a37e1b45fa92aa8bf16de57127f962ee014aade02af570ece9ef6967
+  APK_X86_64_URL: https://archive.mozilla.org/pub/fenix/releases/161.0/android/fenix-161.0-android-x86_64/fenix-161.0.multi.android-x86_64.apk
+  APK_X86_64_SHA256: ca722f43138d3d53617c6353d7f8ce296ef1898eed8a3c6ee227d74a7110c249
+jobs:
+  spawndroid:
+    name: Spawndroid run ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: { run: [1, 2, 3, 4, 5] }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            firefox-case-study
+            .github
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Download official Firefox 161.0 arm64 APK
+        run: |
+          curl -fsSL -o firefox.apk "$APK_ARM64_URL"
+          echo "$APK_ARM64_SHA256  firefox.apk" | sha256sum -c -
+      - name: Install suite
+        run: cd firefox-case-study && npm install --no-audit --no-fund
+      - name: Mark start
+        run: date +%s.%N > /tmp/t_action_start
+      - uses: spawndroid/cli@v0.3.1
+        id: sd
+        with:
+          api-key: ${{ secrets.SPAWNDROID_HOBBY_TEST_KEY }}
+          app: firefox.apk
+          label: Firefox 161.0, run ${{ matrix.run }}
+          command: >-
+            bash -c 'date +%s.%N > /tmp/t_suite_start;
+            cd firefox-case-study &&
+            TAG=sd${{ matrix.run }} npx mocha test/ff.test.mjs --timeout 90000 --reporter mocha-junit-reporter --reporter-options mochaFile=../junit-spawndroid-${{ matrix.run }}.xml;
+            rc=$?; date +%s.%N > /tmp/t_suite_end; exit $rc'
+      - name: Timings
+        if: always()
+        run: |
+          date +%s.%N > /tmp/t_action_end
+          python3 - <<'PY'
+          import json,os
+          r=lambda f: float(open('/tmp/'+f).read()) if os.path.exists('/tmp/'+f) else None
+          a,s,e,z=r('t_action_start'),r('t_suite_start'),r('t_suite_end'),r('t_action_end')
+          d={'run':${{ matrix.run }},'where':'spawndroid','status':'${{ steps.sd.outputs.status }}','run_url':'${{ steps.sd.outputs.run-url }}',
+             'action_start_to_suite_start_s':round(s-a,1) if s else None,'suite_s':round(e-s,1) if s and e else None,'action_total_s':round(z-a,1)}
+          print(json.dumps(d)); open('timings-spawndroid-${{ matrix.run }}.json','w').write(json.dumps(d))
+          import re
+          x=open('junit-spawndroid-${{ matrix.run }}.xml').read() if os.path.exists('junit-spawndroid-${{ matrix.run }}.xml') else ''
+          m=re.search(r'<testsuites[^>]*tests="(\d+)"[^>]*failures="(\d+)"',x)
+          print('::notice title=BENCH-SPAWNDROID::'+json.dumps(d)+' junit(tests,failures)='+str(m.groups() if m else None))
+          open(os.environ['GITHUB_STEP_SUMMARY'],'a').write('```\n'+json.dumps(d,indent=1)+'\n```\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spawndroid-run-${{ matrix.run }}
+          path: |
+            junit-spawndroid-*.xml
+            timings-spawndroid-*.json
+            firefox-case-study/out-sd*/shots
+          if-no-files-found: warn
