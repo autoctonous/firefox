@@ -6,6 +6,7 @@ on:
       - '.github/workflows/firefox-benchmark.yml'
   workflow_dispatch:
 permissions: { contents: read, pull-requests: write }
+concurrency: { group: 'fx-bench-${{ github.ref }}', cancel-in-progress: true }
 env:
   APK_ARM64_URL: https://archive.mozilla.org/pub/fenix/releases/161.0/android/fenix-161.0-android-arm64-v8a/fenix-161.0.multi.android-arm64-v8a.apk
   APK_ARM64_SHA256: 47572915a37e1b45fa92aa8bf16de57127f962ee014aade02af570ece9ef6967
@@ -22,7 +23,11 @@ jobs:
       matrix: { run: [1, 2, 3, 4, 5] }
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: firefox-case-study, fetch-depth: 1 }
+        with:
+          sparse-checkout: |
+            firefox-case-study
+            .github
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Download official Firefox 161.0 arm64 APK
@@ -55,6 +60,10 @@ jobs:
           d={'run':${{ matrix.run }},'where':'spawndroid','status':'${{ steps.sd.outputs.status }}','run_url':'${{ steps.sd.outputs.run-url }}',
              'action_start_to_suite_start_s':round(s-a,1) if s else None,'suite_s':round(e-s,1) if s and e else None,'action_total_s':round(z-a,1)}
           print(json.dumps(d)); open('timings-spawndroid-${{ matrix.run }}.json','w').write(json.dumps(d))
+          import re
+          x=open('junit-spawndroid-${{ matrix.run }}.xml').read() if os.path.exists('junit-spawndroid-${{ matrix.run }}.xml') else ''
+          m=re.search(r'<testsuites[^>]*tests="(\d+)"[^>]*failures="(\d+)"',x)
+          print('::notice title=BENCH-SPAWNDROID::'+json.dumps(d)+' junit(tests,failures)='+str(m.groups() if m else None))
           open(os.environ['GITHUB_STEP_SUMMARY'],'a').write('```\n'+json.dumps(d,indent=1)+'\n```\n')
           PY
       - uses: actions/upload-artifact@v4
@@ -76,7 +85,11 @@ jobs:
       matrix: { run: [1, 2, 3, 4, 5] }
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: firefox-case-study, fetch-depth: 1 }
+        with:
+          sparse-checkout: |
+            firefox-case-study
+            .github
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
@@ -104,6 +117,10 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash .github/emulator-run.sh ${{ matrix.run }}
+      - name: Timings
+        if: always()
+        run: |
+          echo "::notice title=BENCH-EMULATOR::$(cat timings-emulator-${{ matrix.run }}.json 2>/dev/null) $(grep -o 'tests="[0-9]*"[^>]*failures="[0-9]*"' junit-emulator-${{ matrix.run }}.xml 2>/dev/null | head -1)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
